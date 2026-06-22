@@ -1883,7 +1883,7 @@ async function startMonitor(userID, monitorID) {
 
     await R.exec("UPDATE monitor SET active = 1 WHERE id = ? AND user_id = ? ", [monitorID, userID]);
 
-    let monitor = await R.findOne("monitor", " id = ? ", [monitorID]);
+    let monitor = await R.findOne("monitor", "id = ?", [monitorID]);
 
     if (monitor.id in server.monitorList) {
         await server.monitorList[monitor.id].stop();
@@ -1891,6 +1891,14 @@ async function startMonitor(userID, monitorID) {
 
     server.monitorList[monitor.id] = monitor;
     await monitor.start(io);
+
+    // If the monitor is a group, resume all its children
+    if (monitor.type === "group") {
+        const childrenIDs = await Monitor.getAllChildrenIDs(monitorID);
+        for (const childID of childrenIDs) {
+            await startMonitor(userID, childID);
+        }
+    }
 }
 
 /**
@@ -1919,6 +1927,15 @@ async function pauseMonitor(userID, monitorID) {
     if (monitorID in server.monitorList) {
         await server.monitorList[monitorID].stop();
         server.monitorList[monitorID].active = 0;
+    }
+
+    // If the monitor is a group, pause all its children
+    const monitor = await R.findOne("monitor", "id = ?", [monitorID]);
+    if (monitor && monitor.type === "group") {
+        const childrenIDs = await Monitor.getAllChildrenIDs(monitorID);
+        for (const childID of childrenIDs) {
+            await pauseMonitor(userID, childID);
+        }
     }
 }
 
